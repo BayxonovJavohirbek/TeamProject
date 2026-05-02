@@ -1,0 +1,886 @@
+package com.example.movie_ticket.ui.screens.admin;
+
+import com.example.movie_ticket.database.CinemaDAO;
+import com.example.movie_ticket.database.CityDAO;
+import com.example.movie_ticket.database.MovieDAO;
+import com.example.movie_ticket.database.SessionDAO;
+import com.example.movie_ticket.model.*;
+import com.example.movie_ticket.ui.screens.FrontDeskOfficerScreen;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.stage.Stage;
+
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class AdminPanel {
+    private Stage stage;
+    AdminScreen adminScreenTest;
+    FrontDeskOfficerScreen frontDeskOfficerScreen;
+
+    private static final String PAGE_BG = "#0f0f0f";
+    private static final String CARD_BG = "#1a1a1a";
+    private static final String CARD_BORDER = "#333333";
+    private static final String PRIMARY = "#FFCC00";
+    private static final String PRIMARY_HOVER = "#e6b800";
+    private static final String TEXT = "#ffffff";
+    private static final String MUTED = "#888888";
+    private static final String TABLE_GRID = "#2a2a2a";
+
+    // Добавь эти строки в начало класса AdminPanel
+    private final MovieDAO movieDAO = new MovieDAO();
+    private final SessionDAO sessionDAO = new SessionDAO();
+    private final CinemaDAO cinemaDAO = new CinemaDAO();
+    private final CityDAO cityDAO = new CityDAO();
+
+    public void show(Stage stage) {
+        this.stage = stage;
+
+        VBox menu = new VBox(24);
+        menu.setAlignment(Pos.CENTER);
+        menu.setPadding(new Insets(48));
+        menu.setStyle(pageStyle());
+
+        Label eyebrow = new Label("Admin Panel");
+        eyebrow.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 18px; -fx-font-weight: 600;");
+
+        Label title = new Label("Cinema Management");
+        title.setStyle("-fx-text-fill: " + PRIMARY + "; -fx-font-size: 40px; -fx-font-weight: 800;");
+
+        Label subtitle = new Label("Use the same structured editor style across every admin screen.");
+        subtitle.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 16px;");
+
+        VBox card = new VBox(18);
+        card.setAlignment(Pos.CENTER);
+        card.setPadding(new Insets(36));
+        card.setMaxWidth(560);
+        card.setStyle(surfaceStyle());
+
+        Button b1 = createPrimaryButton("Manage Cities");
+        Button b2 = createPrimaryButton("Manage Cinemas");
+        Button b3 = createPrimaryButton("Manage Movies & Shows");
+        Button bBack = createSecondaryButton("Exit To Launcher");
+
+        b1.setOnAction(e -> showCityManager(stage));
+        b2.setOnAction(e -> showCinemaManager(stage));
+        b3.setOnAction(e -> showMovieManager(stage, Role.ADMIN));
+        bBack.setOnAction(e -> {
+            try {
+                // Создаем и запускаем основной экран админки
+                AdminScreen adminScreen = new AdminScreen();
+                adminScreen.start(stage);
+            } catch (Exception ex) {
+                ex.printStackTrace();
+            }
+        });
+        card.getChildren().addAll(eyebrow, title, subtitle, b1, b2, b3, bBack);
+        menu.getChildren().add(card);
+
+        stage.setScene(new Scene(menu, 1536, 900));
+        stage.setTitle("Admin Panel");
+        stage.show();
+    }
+
+    void showCityManager(Stage stage1) {
+        ObservableList<City> cityItems = FXCollections.observableArrayList(cityDAO.getAllCities());
+        TableView<City> table = new TableView<>(cityItems);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        table.setPlaceholder(new Label("No cities available"));
+        table.setStyle(tableStyle());
+        styleTableHeaders(table);
+
+        TableColumn<City, String> numberCol = new TableColumn<>("No.");
+        numberCol.setMaxWidth(80);
+        numberCol.setReorderable(false);
+        numberCol.setCellValueFactory(data ->
+                new ReadOnlyStringWrapper(String.valueOf(table.getItems().indexOf(data.getValue()) + 1)));
+
+        TableColumn<City, String> nameCol = new TableColumn<>("City Name");
+        nameCol.setReorderable(false);
+        nameCol.setCellValueFactory(data -> new ReadOnlyStringWrapper(data.getValue().getName()));
+        table.getColumns().addAll(numberCol, nameCol);
+
+        TextField input = createInput("Enter city name");
+        Label status = createStatusLabel();
+
+        table.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) ->
+                input.setText(newValue == null ? "" : newValue.getName()));
+
+        Button add = createPrimaryButton("Add");
+        Button update = createSecondaryButton("Update");
+        Button delete = createDangerButton("Delete");
+        Button backButton = createSecondaryButton("Back");
+
+        add.setOnAction(e -> {
+            String value = input.getText().trim();
+            if (value.isEmpty()) {
+                setStatus(status, "Please enter a city name before adding.", true);
+                return;
+            }
+
+            // 1. Сохраняем в реальную базу данных
+            cityDAO.addCity(value);
+
+            // 2. Обновляем список в таблице, подгружая актуальные данные из БД
+            cityItems.setAll(cityDAO.getAllCities());
+
+            input.clear();
+            setStatus(status, "City added to Database.", false);
+
+
+        });
+
+
+        update.setOnAction(e -> {
+            City selectedCity = table.getSelectionModel().getSelectedItem();
+            String value = input.getText().trim();
+
+            if (selectedCity == null) {
+                setStatus(status, "Select a city first to update it.", true);
+                return;
+            }
+            if (value.isEmpty()) {
+                setStatus(status, "City name cannot be empty.", true);
+                return;
+            }
+
+            // 1. Обновляем в реальной базе данных по ID
+            cityDAO.updateCity(selectedCity.getId(), value);
+
+            // 2. Обновляем локальный объект, чтобы таблица сразу показала изменения
+            selectedCity.setName(value);
+
+            // 3. Синхронизируем список (на всякий случай) и обновляем визуально
+            cityItems.setAll(cityDAO.getAllCities());
+            table.refresh();
+
+            input.clear();
+            setStatus(status, "City updated in Database.", false);
+        });
+        delete.setOnAction(e -> {
+            City selectedCity = table.getSelectionModel().getSelectedItem();
+            if (selectedCity == null) {
+                setStatus(status, "Select a city first to delete it.", true);
+                return;
+            }
+
+            // 1. Удаляем из реальной базы данных (используем имя, как в твоем DAO)
+            cityDAO.deleteCity(selectedCity.getName());
+
+            // 2. Синхронизируем таблицу: заново загружаем список всех городов из БД
+            cityItems.setAll(cityDAO.getAllCities());
+
+            input.clear();
+            setStatus(status, "City deleted from Database.", false);
+        });
+
+        backButton.setOnAction(e -> {
+            try {
+                // Всегда создаем НОВЫЙ объект экрана для "чистого" перезапуска
+                AdminScreen newAdminScreen = new AdminScreen();
+
+                // stage — это твое текущее окно (убедись, что переменная stage доступна в методе)
+                newAdminScreen.start(stage1);
+
+            } catch (Exception ex) {
+                System.err.println("Ошибка при возврате в AdminScreen: " + ex.getMessage());
+                ex.printStackTrace();
+            }
+        });
+
+        VBox form = createFormPane(
+                "City",
+                "Manage the available cities in a table-first editor layout.",
+                input,
+                status,
+                createButtonRow(add, update),
+                delete,
+                backButton
+        );
+
+        stage1.setScene(new Scene(createManagerPage("Cities", "Clean editor layout applied to the city screen.", table, form), 1536, 900));
+    }
+
+
+    void showCinemaManager(Stage stage1) {
+        ObservableList<CinemaRow> cinemaItems = FXCollections.observableArrayList();
+
+        TableView<CinemaRow> table = new TableView<>(cinemaItems);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        table.setPlaceholder(new Label("Select a city to see cinemas"));
+        table.setStyle(tableStyle());
+        styleTableHeaders(table);
+
+        TableColumn<CinemaRow, String> numberCol = new TableColumn<>("No.");
+        numberCol.setMaxWidth(80);
+        numberCol.setReorderable(false);
+        numberCol.setCellValueFactory(data ->
+                new ReadOnlyStringWrapper(String.valueOf(table.getItems().indexOf(data.getValue()) + 1)));
+
+        TableColumn<CinemaRow, String> cityCol = new TableColumn<>("City");
+        cityCol.setReorderable(false);
+        cityCol.setCellValueFactory(data -> new ReadOnlyStringWrapper(data.getValue().cityName()));
+
+        TableColumn<CinemaRow, String> cinemaCol = new TableColumn<>("Cinema Name");
+        cinemaCol.setReorderable(false);
+        cinemaCol.setCellValueFactory(data -> new ReadOnlyStringWrapper(data.getValue().cinema().getName()));
+        table.getColumns().addAll(numberCol, cityCol, cinemaCol);
+
+        ComboBox<City> cityDrop = new ComboBox<>(FXCollections.observableArrayList(cityDAO.getAllCities()));        cityDrop.setPromptText("Select city");
+        cityDrop.setMaxWidth(Double.MAX_VALUE);
+        cityDrop.setStyle(comboStyle());
+        applyComboTextFix(cityDrop);
+
+        TextField name = createInput("Enter cinema name");
+        Label status = createStatusLabel();
+
+        cityDrop.setOnAction(e -> refreshCinemaRows(cinemaItems, cityDrop.getValue()));
+        table.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
+            if (newValue != null) {
+                name.setText(newValue.cinema().getName());
+                cityDrop.setValue(findCityByName(newValue.cityName()));
+            }
+        });
+
+        Button add = createPrimaryButton("Add");
+        Button update = createSecondaryButton("Update");
+        Button delete = createDangerButton("Delete");
+        Button backButton = createSecondaryButton("Back");
+
+        add.setOnAction(e -> {
+            City selectedCity = cityDrop.getValue();
+            String cinemaName = name.getText().trim();
+            if (selectedCity == null || cinemaName.isEmpty()) {
+                setStatus(status, "Please choose a city and enter a cinema name.", true);
+                return;
+            }
+            cinemaDAO.addCinema(cinemaName, selectedCity.getName());            refreshCinemaRows(cinemaItems, selectedCity);
+            name.clear();
+            setStatus(status, "Cinema added.", false);
+        });
+
+        update.setOnAction(e -> {
+            CinemaRow selectedRow = table.getSelectionModel().getSelectedItem();
+            String cinemaName = name.getText().trim();
+            if (selectedRow == null) {
+                setStatus(status, "Select a cinema first to update it.", true);
+                return;
+            }
+            if (cinemaName.isEmpty()) {
+                setStatus(status, "Cinema name cannot be empty.", true);
+                return;
+            }
+            selectedRow.cinema().setName(cinemaName);
+            refreshCinemaRows(cinemaItems, findCityByName(selectedRow.cityName()));
+            table.refresh();
+            setStatus(status, "Cinema updated.", false);
+        });
+
+        delete.setOnAction(e -> {
+            CinemaRow selectedRow = table.getSelectionModel().getSelectedItem();
+            City selectedCity = cityDrop.getValue();
+            if (selectedRow == null || selectedCity == null) {
+                setStatus(status, "Select a cinema from a city before deleting.", true);
+                return;
+            }
+            selectedCity.getCinemas().remove(selectedRow.cinema());
+            sessionDAO.deleteSessionsByCinema(selectedRow.cinema().getId());            refreshCinemaRows(cinemaItems, selectedCity);
+            name.clear();
+            setStatus(status, "Cinema deleted.", false);
+        });
+
+        backButton.setOnAction(e -> {
+            adminScreenTest = new AdminScreen();
+            adminScreenTest.start(stage1);
+        });
+
+        VBox form = createFormPane(
+                "Cinema",
+                "Pick a city, then add cinemas while keeping the same editor structure.",
+                cityDrop,
+                name,
+                status,
+                createButtonRow(add, update),
+                delete,
+                backButton
+        );
+
+        stage1.setScene(new Scene(createManagerPage("Cinemas", "Same admin style, adapted for city-linked cinema data.", table, form), 1536, 900));
+    }
+
+    public void showMovieManager(Stage stage1, Role role) {
+// Заменяем <Movie> на <AdminMovieRow> и вызываем правильный метод
+        ObservableList<AdminMovieRow> movieItems = FXCollections.observableArrayList(movieDAO.getAllAdminMovies());
+        ObservableList<Cinema> allCinemas = FXCollections.observableArrayList(cinemaDAO.getAllCinemas());
+        TableView<AdminMovieRow> table = new TableView<>(movieItems);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        table.setPlaceholder(new Label("No movies available"));
+        table.setStyle(tableStyle());
+        styleTableHeaders(table);
+
+        // 1. Создаем поля ввода напрямую
+        TextField titleInput = new TextField();
+        titleInput.setPromptText("Movie Title");
+
+        TextField genreInput = new TextField();
+        genreInput.setPromptText("Genre");
+
+        TextField languageInput = new TextField();
+        languageInput.setPromptText("Language");
+
+        TextField durationInput = new TextField();
+        durationInput.setPromptText("Duration (min)");
+
+        TextField ratingInput = new TextField();
+        ratingInput.setPromptText("Rating");
+
+        TextArea descriptionInput = new TextArea();
+        descriptionInput.setPromptText("Description");
+        descriptionInput.setPrefRowCount(3);
+
+        TextField timeInput = this.createInput("Show time (e.g. 18:30)");
+
+        TextField yearInput = new TextField();
+        yearInput.setPromptText("Year (e.g. 2024)");
+
+        TextField priceInput = new TextField();
+        priceInput.setPromptText("Price (e.g. 12.50)");
+
+        TextField imageURLInput = new TextField();
+        imageURLInput.setPromptText("Image URL");
+
+        TextField timesInput = new TextField();
+        timesInput.setPromptText("Showtimes (e.g. 10:00, 14:00)");
+
+
+        Label status = createStatusLabel();
+
+        TableColumn<AdminMovieRow, String> numberCol = new TableColumn<>("No.");
+        numberCol.setMaxWidth(80);
+        numberCol.setReorderable(false);
+
+        numberCol.setCellValueFactory(data -> {
+            int index = table.getItems().indexOf(data.getValue()) + 1;
+            return new ReadOnlyStringWrapper(String.valueOf(index));
+        });
+
+        // 1. Меняем Movie на AdminMovieRow в объявлении колонок
+        TableColumn<AdminMovieRow, String> titleCol = new TableColumn<>("Movie Title");
+        titleCol.setReorderable(false);
+        titleCol.setCellValueFactory(data -> data.getValue().nameProperty());
+
+        TableColumn<AdminMovieRow, String> genreCol = new TableColumn<>("Release Year"); // Переименовал в год
+        genreCol.setReorderable(false);
+        genreCol.setCellValueFactory(data -> data.getValue().registeredDateProperty());
+
+
+
+        table.getColumns().addAll(numberCol, titleCol, genreCol);
+
+
+
+        ComboBox<Cinema> cinemaDrop = new ComboBox<>(allCinemas);
+        cinemaDrop.setPromptText("Select cinema");
+        cinemaDrop.setMaxWidth(Double.MAX_VALUE);
+        cinemaDrop.setStyle(comboStyle());
+        applyComboTextFix(cinemaDrop);
+
+        ComboBox<String> hallDrop = new ComboBox<>(FXCollections.observableArrayList("Hall 1", "Hall 2", "Hall 3"));
+        hallDrop.setPromptText("Select hall");
+        hallDrop.setMaxWidth(Double.MAX_VALUE);
+        hallDrop.setStyle(comboStyle());
+        applyComboTextFix(hallDrop);
+
+        Label hallHint = new Label("Hall 1 and Hall 2 are Regular. Hall 3 is VIP.");
+        hallHint.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 12px;");
+
+        Label selectedMovieLabel = new Label("Selected movie: none");
+        selectedMovieLabel.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 14px; -fx-font-weight: 600;");
+
+        table.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
+            selectedMovieLabel.setText(newValue == null
+                    ? "Selected movie: none"
+                    : "Selected movie: " + newValue.getTitle());
+            if (newValue != null) {
+                titleInput.setText(newValue.getTitle());
+            }
+        });
+
+        Button addMovie = createPrimaryButton("Add Movie");
+        Button updateMovie = createSecondaryButton("Update Movie");
+        Button addShow = createPrimaryButton("Add Show");
+        Button delete = createDangerButton("Delete");
+        Button backButton = createSecondaryButton("Back");
+
+        addMovie.setOnAction(e -> {
+            try {
+                // Проверка на пустые поля (чтобы не было пустых строк в базе)
+                if (titleInput.getText().isBlank()) {
+                    status.setText("Error: Title is required!");
+                    return;
+                }
+
+                // ВЫЗЫВАЕМ МЕТОД (Теперь здесь ровно 10 аргументов)
+                // Убедись, что все данные из полей ввода попадают внутрь скобок!
+                movieDAO.addMovie(
+                        titleInput.getText().trim(),                             // 1
+                        genreInput.getText().trim(),                             // 2
+                        languageInput.getText().trim(),                          // 3
+                        Integer.parseInt(durationInput.getText().trim()),        // 4
+                        Integer.parseInt(yearInput.getText().trim()),            // 5
+                        ratingInput.getText().trim(),                            // 6
+                        Double.parseDouble(priceInput.getText().trim()),         // 7
+                        imageURLInput.getText().trim(),                          // 8
+                        descriptionInput.getText().trim()                        // 9
+                ); // <--- ТОЛЬКО ТУТ должна быть закрывающая скобка
+
+                // Обновляем таблицу в админке
+                movieItems.setAll(movieDAO.getAllAdminMovies());
+                status.setText("Movie added successfully!");
+                status.setStyle("-fx-text-fill: #00FF00;"); // Зеленый текст успеха
+
+                // Очищаем все поля
+                titleInput.clear();
+                genreInput.clear();
+                languageInput.clear();
+                durationInput.clear();
+                ratingInput.clear();
+                descriptionInput.clear();
+                yearInput.clear();      // Очистить новое
+                priceInput.clear();     // Очистить новое
+                imageURLInput.clear();  // Очистить новое
+                timesInput.clear();     // Очистить новое
+
+            } catch (NumberFormatException ex) {
+                status.setText("Error: Check Year, Price and Duration (must be numbers)!");
+                status.setStyle("-fx-text-fill: #FF0000;");
+            } catch (Exception ex) {
+                status.setText("Error: " + ex.getMessage());
+                ex.printStackTrace();
+            }
+        });
+
+        updateMovie.setOnAction(e -> {
+            AdminMovieRow selectedRow = table.getSelectionModel().getSelectedItem();
+            String title = titleInput.getText().trim();
+            String genre = genreInput.getText().trim();
+            if (selectedRow == null) {
+                setStatus(status, "Select a movie first to update it.", true);
+                return;
+            }
+            if (title.isEmpty() || genre.isEmpty()) {
+                setStatus(status, "Movie title and genre cannot be empty.", true);
+                return;
+            }
+            selectedRow.setTitle(title);
+            movieItems.setAll(movieDAO.getAllAdminMovies());
+            table.refresh();
+            selectedMovieLabel.setText("Selected movie: " + selectedRow.getTitle());
+            setStatus(status, "Movie updated.", false);
+        });
+
+        addShow.setOnAction(e -> {
+            AdminMovieRow selectedRow = table.getSelectionModel().getSelectedItem();
+            Cinema selectedCinema = cinemaDrop.getValue();
+            String selectedHall = hallDrop.getValue();
+            String time = timeInput.getText().trim(); // Например, "18:30"
+
+            if (selectedRow == null || selectedCinema == null || selectedHall == null || time.isEmpty()) {
+                setStatus(status, "Please select a movie, cinema, hall, and show time.", true);
+                return;
+            }
+
+            try {
+                // 1. Формируем полную дату и время (БД требует формат ГГГГ-ММ-ДД ЧЧ:ММ:СС)
+                // Т.к. в поле только время, добавим сегодняшнюю дату для примера
+                String fullDateTime = java.time.LocalDate.now().toString() + " " + time + ":00";
+                java.sql.Timestamp ts = java.sql.Timestamp.valueOf(fullDateTime);
+
+                // 2. ВЫЗОВ ТВОЕГО DAO (Заменяем DatabaseManager)
+                // Достаем ID фильма из объекта selectedMovie
+                sessionDAO.addSession(Integer.parseInt(selectedRow.getId()), 1, ts);
+
+                timeInput.clear();
+                hallDrop.setValue(null);
+                setStatus(status, "Session saved to Database!", false);
+
+            } catch (Exception ex) {
+                setStatus(status, "Time error! Use format HH:mm (e.g. 18:30)", true);
+                ex.printStackTrace();
+            }
+        });
+
+        delete.setOnAction(e -> {
+            AdminMovieRow selectedRow = table.getSelectionModel().getSelectedItem();
+            if (selectedRow != null) {
+                movieDAO.DeleteMovie(selectedRow.getTitle());
+                movieItems.setAll(movieDAO.getAllAdminMovies()); // Обновляем таблицу
+            }
+            selectedMovieLabel.setText("Selected movie: none");
+            titleInput.clear();
+            genreInput.clear();
+            setStatus(status, "Movie deleted.", false);
+        });
+
+        if (role == Role.ADMIN) {
+            backButton.setOnAction(e -> {
+                adminScreenTest = new AdminScreen();
+                adminScreenTest.start(stage1);
+            });
+        }
+        else {
+            backButton.setOnAction(e -> {
+                frontDeskOfficerScreen = new FrontDeskOfficerScreen();
+                frontDeskOfficerScreen.start(stage1);
+            });
+        }
+
+        VBox form = createFormPane(
+                "Movies & Shows",
+                "Edit movie names/genres and add shows with fixed halls.",
+                titleInput,
+                genreInput,
+                createButtonRow(addMovie, updateMovie),
+                selectedMovieLabel,
+                cinemaDrop,
+                hallDrop,
+                hallHint,
+                timeInput,
+                status,
+                addShow,
+                delete,
+                backButton
+        );
+
+        stage1.setScene(new Scene(createManagerPage("Movies & Shows", "Structured editor screen for both movie and show management.", table, form), 1536, 900));
+    }
+
+    private BorderPane createManagerPage(String titleText, String subtitleText, TableView<?> table, VBox formPane) {
+        BorderPane page = new BorderPane();
+        page.setPadding(new Insets(28));
+        page.setStyle(pageStyle());
+
+        Label title = new Label(titleText);
+        title.setStyle("-fx-text-fill: " + PRIMARY + "; -fx-font-size: 28px; -fx-font-weight: 800;");
+
+        Label subtitle = new Label(subtitleText);
+        subtitle.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 14px;");
+
+        VBox header = new VBox(6, title, subtitle);
+        header.setPadding(new Insets(0, 0, 18, 0));
+
+        VBox leftCard = new VBox(16);
+        leftCard.setPadding(new Insets(18));
+        leftCard.setStyle(surfaceStyle());
+        VBox.setVgrow(table, Priority.ALWAYS);
+        table.setPrefHeight(540);
+        leftCard.getChildren().addAll(header, table);
+
+        ScrollPane formScroll = new ScrollPane(formPane);
+        formScroll.setFitToWidth(true);
+        formScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        formScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        formScroll.setPrefWidth(400);
+        formScroll.setPannable(true);
+        formScroll.setStyle("-fx-background: transparent; -fx-background-color: transparent; -fx-border-color: transparent;");
+
+        HBox content = new HBox(24, leftCard, formScroll);
+        content.setAlignment(Pos.TOP_LEFT);
+        HBox.setHgrow(leftCard, Priority.ALWAYS);
+
+        page.setCenter(content);
+        return page;
+    }
+
+    private VBox createFormPane(String sectionTitle, String helperText, Object... nodes) {
+        VBox card = new VBox(12);
+        card.setPrefWidth(380);
+        card.setMaxWidth(380);
+        card.setPadding(new Insets(18));
+        card.setAlignment(Pos.TOP_LEFT);
+        card.setStyle(surfaceStyle());
+
+        Label title = new Label(sectionTitle);
+        title.setStyle("-fx-text-fill: " + TEXT + "; -fx-font-size: 18px; -fx-font-weight: 800;");
+
+        Label helper = new Label(helperText);
+        helper.setWrapText(true);
+        helper.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 13px;");
+
+        card.getChildren().addAll(title, helper, createDivider());
+
+        for (Object node : nodes) {
+            if (node instanceof Region) {
+                Region region = (Region) node;
+                region.setMaxWidth(Double.MAX_VALUE);
+                card.getChildren().add(region);
+            }
+        }
+
+        return card;
+    }
+
+    private HBox createButtonRow(Button left, Button right) {
+        HBox row = new HBox(12, left, right);
+        row.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(left, Priority.ALWAYS);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        left.setMaxWidth(Double.MAX_VALUE);
+        right.setMaxWidth(Double.MAX_VALUE);
+        return row;
+    }
+
+    private Region createDivider() {
+        Region divider = new Region();
+        divider.setPrefHeight(1);
+        divider.setStyle("-fx-background-color: " + TABLE_GRID + ";");
+        return divider;
+    }
+
+    private TextField createInput(String prompt) {
+        TextField field = new TextField();
+        field.setPromptText(prompt);
+        field.setStyle(inputStyle());
+        return field;
+    }
+
+    private Label createStatusLabel() {
+        Label label = new Label("Fill the fields and choose an item when you want to update or delete.");
+        label.setWrapText(true);
+        label.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 12px;");
+        return label;
+    }
+
+    private void setStatus(Label label, String message, boolean isError) {
+        label.setText(message);
+        label.setStyle("-fx-text-fill: " + (isError ? "#ff8a80" : PRIMARY) + "; -fx-font-size: 12px; -fx-font-weight: 700;");
+    }
+
+    private Button createPrimaryButton(String text) {
+        Button button = new Button(text);
+        button.setMaxWidth(Double.MAX_VALUE);
+        String baseStyle = "-fx-background-color: " + PRIMARY + "; -fx-text-fill: black; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 12 20; -fx-background-radius: 18; -fx-cursor: hand;";
+        String hoverStyle = "-fx-background-color: " + PRIMARY_HOVER + "; -fx-text-fill: black; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 12 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-effect: dropshadow(gaussian, rgba(255, 204, 0, 0.24), 12, 0.2, 0, 0);";
+        String pressedStyle = "-fx-background-color: #c79f00; -fx-text-fill: black; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 13 20 11 20; -fx-background-radius: 18; -fx-cursor: hand;";
+        bindButtonStates(button, baseStyle, hoverStyle, pressedStyle);
+        return button;
+    }
+
+    private Button createSecondaryButton(String text) {
+        Button button = new Button(text);
+        button.setMaxWidth(Double.MAX_VALUE);
+        String baseStyle = "-fx-background-color: #222222; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 12 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-border-color: " + CARD_BORDER + "; -fx-border-radius: 18; -fx-border-width: 1;";
+        String hoverStyle = "-fx-background-color: #2a2a2a; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 12 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-border-color: " + PRIMARY + "; -fx-border-radius: 18; -fx-border-width: 1.5; " +
+                "-fx-effect: dropshadow(gaussian, rgba(255, 204, 0, 0.12), 10, 0.15, 0, 0);";
+        String pressedStyle = "-fx-background-color: #1a1a1a; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 13 20 11 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-border-color: " + PRIMARY + "; -fx-border-radius: 18; -fx-border-width: 1.5;";
+        bindButtonStates(button, baseStyle, hoverStyle, pressedStyle);
+        return button;
+    }
+
+    private Button createDangerButton(String text) {
+        Button button = new Button(text);
+        button.setMaxWidth(Double.MAX_VALUE);
+        String baseStyle = "-fx-background-color: #222222; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 12 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-border-color: #7a2f2f; -fx-border-radius: 18; -fx-border-width: 1;";
+        String hoverStyle = "-fx-background-color: #2a2a2a; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 12 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-border-color: " + PRIMARY + "; -fx-border-radius: 18; -fx-border-width: 1.5; " +
+                "-fx-effect: dropshadow(gaussian, rgba(255, 204, 0, 0.12), 10, 0.15, 0, 0);";
+        String pressedStyle = "-fx-background-color: #1a1a1a; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px; " +
+                "-fx-font-weight: 700; -fx-padding: 13 20 11 20; -fx-background-radius: 18; -fx-cursor: hand; " +
+                "-fx-border-color: " + PRIMARY + "; -fx-border-radius: 18; -fx-border-width: 1.5;";
+        bindButtonStates(button, baseStyle, hoverStyle, pressedStyle);
+        return button;
+    }
+
+    private void bindButtonStates(Button button, String baseStyle, String hoverStyle, String pressedStyle) {
+        button.setStyle(baseStyle);
+        button.setOnMouseEntered(e -> button.setStyle(button.isPressed() ? pressedStyle : hoverStyle));
+        button.setOnMouseExited(e -> button.setStyle(baseStyle));
+        button.setOnMousePressed(e -> button.setStyle(pressedStyle));
+        button.setOnMouseReleased(e -> button.setStyle(button.isHover() ? hoverStyle : baseStyle));
+    }
+
+    private void refreshCinemaRows(ObservableList<CinemaRow> rows, City city) {
+        rows.clear();
+        if (city == null) {
+            return;
+        }
+
+        for (Cinema cinema : city.getCinemas()) {
+            rows.add(new CinemaRow(city.getName(), cinema));
+        }
+    }
+
+    private List<Cinema> getCinemasByCity() {
+        return cinemaDAO.getCinemasByCity(TEXT + ";");
+    }
+
+    private City findCityByName(String cityName) {
+        return cityDAO.findCityByName(cityName);
+    }
+
+    private String getHallType(String hallName) {
+        return "Hall 3".equals(hallName) ? "VIP" : "REGULAR";
+    }
+
+    private String pageStyle() {
+        return "-fx-background-color: " + PAGE_BG + ";";
+    }
+
+    private String surfaceStyle() {
+        return "-fx-background-color: " + CARD_BG + "; -fx-background-radius: 22; -fx-border-radius: 22; " +
+                "-fx-border-color: " + CARD_BORDER + "; -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 24, 0.18, 0, 8);";
+    }
+
+    private String tableStyle() {
+        return "-fx-background-color: " + CARD_BG + "; -fx-control-inner-background: " + CARD_BG + "; " +
+                "-fx-background-radius: 16; -fx-border-color: " + CARD_BORDER + "; -fx-border-radius: 16; " +
+                "-fx-table-cell-border-color: " + TABLE_GRID + "; -fx-padding: 4; -fx-text-background-color: " + TEXT + ";";
+    }
+
+    private String inputStyle() {
+        return "-fx-background-color: #222222; -fx-text-fill: " + TEXT + "; -fx-prompt-text-fill: " + MUTED + "; " +
+                "-fx-border-color: " + CARD_BORDER + "; -fx-border-radius: 12; -fx-background-radius: 12; " +
+                "-fx-padding: 12 14; -fx-font-size: 14px;";
+    }
+
+    private String comboStyle() {
+        return "-fx-background-color: #222222; -fx-border-color: " + CARD_BORDER + "; -fx-border-radius: 12; " +
+                "-fx-background-radius: 12; -fx-padding: 4; -fx-font-size: 14px; -fx-text-fill: " + TEXT + ";";
+    }
+
+    private <T> void applyComboTextFix(ComboBox<T> comboBox) {
+        String baseStyle = comboStyle();
+        String hoverStyle = "-fx-background-color: #2a2a2a; -fx-border-color: " + PRIMARY + "; -fx-border-radius: 12; " +
+                "-fx-background-radius: 12; -fx-padding: 4; -fx-font-size: 14px; -fx-text-fill: " + TEXT + ";";
+        String pressedStyle = "-fx-background-color: #1f1f1f; -fx-border-color: " + PRIMARY + "; -fx-border-radius: 12; " +
+                "-fx-background-radius: 12; -fx-padding: 4; -fx-font-size: 14px; -fx-text-fill: " + TEXT + ";";
+        bindComboStates(comboBox, baseStyle, hoverStyle, pressedStyle);
+        comboBox.setButtonCell(new javafx.scene.control.ListCell<T>() {
+            @Override
+            protected void updateItem(T item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.toString());
+                setStyle("-fx-text-fill: " + TEXT + "; -fx-font-size: 14px;");
+            }
+        });
+        comboBox.setCellFactory(listView -> new javafx.scene.control.ListCell<T>() {
+            @Override
+            protected void updateItem(T item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item.toString());
+                if (empty || item == null) {
+                    setStyle("-fx-background-color: #222222; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px;");
+                } else if (isHover()) {
+                    setStyle("-fx-background-color: #2a2a2a; -fx-text-fill: " + PRIMARY + "; -fx-font-size: 14px;");
+                } else {
+                    setStyle("-fx-background-color: #222222; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px;");
+                }
+            }
+            {
+                hoverProperty().addListener((obs, oldValue, hovered) -> {
+                    if (!isEmpty()) {
+                        setStyle(hovered
+                                ? "-fx-background-color: #2a2a2a; -fx-text-fill: " + PRIMARY + "; -fx-font-size: 14px;"
+                                : "-fx-background-color: #222222; -fx-text-fill: " + TEXT + "; -fx-font-size: 14px;");
+                    }
+                });
+            }
+        });
+    }
+
+    private <T> void bindComboStates(ComboBox<T> comboBox, String baseStyle, String hoverStyle, String pressedStyle) {
+        comboBox.setStyle(baseStyle);
+        comboBox.setOnMouseEntered(e -> comboBox.setStyle(comboBox.isShowing() ? pressedStyle : hoverStyle));
+        comboBox.setOnMouseExited(e -> comboBox.setStyle(comboBox.isShowing() ? pressedStyle : baseStyle));
+        comboBox.showingProperty().addListener((obs, oldValue, showing) ->
+                comboBox.setStyle(showing ? pressedStyle : (comboBox.isHover() ? hoverStyle : baseStyle)));
+        comboBox.focusedProperty().addListener((obs, oldValue, focused) -> {
+            if (!comboBox.isShowing()) {
+                comboBox.setStyle(focused || comboBox.isHover() ? hoverStyle : baseStyle);
+            }
+        });
+    }
+
+    private void styleTableHeaders(TableView<?> table) {
+        Platform.runLater(() -> {
+            for (javafx.scene.Node header : table.lookupAll(".column-header")) {
+                header.setStyle("-fx-background-color: #111111; -fx-border-color: " + CARD_BORDER + ";");
+            }
+            for (javafx.scene.Node label : table.lookupAll(".column-header .label")) {
+                label.setStyle("-fx-text-fill: " + PRIMARY + "; -fx-font-weight: 800;");
+            }
+        });
+    }
+
+    private static class CinemaRow {
+        private final String cityName;
+        private final Cinema cinema;
+
+        private CinemaRow(String cityName, Cinema cinema) {
+            this.cityName = cityName;
+            this.cinema = cinema;
+        }
+
+        private String cityName() {
+            return cityName;
+        }
+
+        private Cinema cinema() {
+            return cinema;
+        }
+    }
+
+    // Основной метод создания таблицы
+    private <T> TableView<T> createTable(ObservableList<T> items, String placeholder) {
+        TableView<T> table = new TableView<>(items);
+        table.setPlaceholder(new Label(placeholder));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        return table;
+    }
+
+    // Метод для добавления текстовых колонок (используем лямбды, чтобы не было "серых строк")
+    private <T> void addTextColumn(TableView<T> table, String title, java.util.function.Function<T, Object> mapper) {
+        TableColumn<T, String> column = new TableColumn<>(title);
+        column.setCellValueFactory(cellData -> {
+            Object value = mapper.apply(cellData.getValue());
+            return new javafx.beans.property.SimpleStringProperty(value == null ? "" : value.toString());
+        });
+        table.getColumns().add(column);
+    }
+
+    // Метод для колонки с порядковым номером (1, 2, 3...)
+    private <T> void addIndexColumn(TableView<T> table) {
+        TableColumn<T, String> indexCol = new TableColumn<>("#");
+        indexCol.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty) setText(null);
+                else setText(String.valueOf(getIndex() + 1));
+            }
+        });
+        indexCol.setPrefWidth(40);
+        table.getColumns().add(indexCol);
+    }
+}
